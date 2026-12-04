@@ -117,7 +117,7 @@ sense with one UI mode, then this is provided to handle those cases.
 
 ### `separate_mode_and_values`
 
-*Optional, true, default=false. Lights only.*
+*Optional, true, default=false. Lights only; other entities ignore it.*
 
 For lights whose firmware applies only the switch or the mode from a
 command that turns them on or changes the mode, and drops or delays the

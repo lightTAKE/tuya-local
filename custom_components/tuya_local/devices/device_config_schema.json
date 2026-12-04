@@ -97,6 +97,10 @@
                         "enum": ["auto", "box", "slider"],
                         "description": "The display mode of number entities (e.g., box, slider). Usually the default of auto is preferable, this should only be overridden with good reason (not personal preference)."
                     },
+                    "separate_mode_and_values": {
+                        "type": "boolean",
+                        "description": "Lights only, ignored by other entities. For lights that apply only the switch or the mode from a command that turns them on or changes the mode, and drop or delay the other values in it. The values (and mode) are sent first while the light is off, the values again after a mode change, and the switch last."
+                    },
                     "deprecated": {
                         "type": "string",
                         "description": "if the entity is deprecated and should not be used for new setups, a string to output in the deprecation message in the log pointing the user to the replacement. This should not be used in new configs, but can be used in later modifications where a better representation of the entity is introduced. A comment with the date should be added when setting this to help with future cleanup."

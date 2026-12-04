@@ -59,6 +59,9 @@ class TuyaLocalLight(TuyaLocalEntity, LightEntity):
         """
         super().__init__()
         dps_map = self._init_begin(device, config)
+        # Counts turn_off calls, so a split turn_on that is still sending
+        # doesn't switch the light back on afterwards.
+        self._turn_off_count = 0
         self._switch_dps = dps_map.pop("switch", None)
         self._brightness_dps = dps_map.pop("brightness", None)
         self._color_mode_dps = dps_map.pop("color_mode", None)
@@ -615,7 +618,9 @@ class TuyaLocalLight(TuyaLocalEntity, LightEntity):
         # it show up late (turning on shows the old state first) or not
         # at all (a new mode starts at its stored brightness). So set the
         # values while the light is still off, repeat them after a mode
-        # change, and turn the light on last.
+        # change, and turn the light on last, unless it was turned off
+        # meanwhile.
+        off_count = self._turn_off_count
         switch = {}
         sw = self._switch_dps
         if sw and sw.mask is None and sw.id in settings and not self.is_on:
@@ -629,10 +634,11 @@ class TuyaLocalLight(TuyaLocalEntity, LightEntity):
             await self._device.async_set_properties(rest)
         if mode_id in rest and values:
             await self._device.async_set_properties(values)
-        if switch:
+        if switch and self._turn_off_count == off_count:
             await self._device.async_set_properties(switch)
 
     async def async_turn_off(self):
+        self._turn_off_count += 1
         if self._switch_dps and not self._switch_dps.readonly:
             _LOGGER.info("%s turning light off", self._config.config_id)
             await self._switch_dps.async_set_value(self._device, False)

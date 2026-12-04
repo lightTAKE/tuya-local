@@ -574,3 +574,21 @@ async def test_separate_no_split_when_on_in_the_same_mode():
 
     await light.async_turn_on(hs_color=(7, 100), brightness=128)
     assert _sent(mock_device) == [{"24": "000703e801f6"}]
+
+
+@pytest.mark.asyncio
+async def test_separate_turn_off_while_sending_keeps_the_light_off():
+    """A turn_off that lands between the parts must not be undone by the switch-on."""
+    dps = {"20": False, "21": "white", "22": 1000, "23": 0}
+    mock_device, light = _hsv_colour_light(dps, separate=True)
+    calls = []
+
+    async def set_properties(props):
+        calls.append(props)
+        if len(calls) == 1:
+            await light.async_turn_off()
+
+    mock_device.async_set_properties.side_effect = set_properties
+
+    await light.async_turn_on(hs_color=(7, 100), brightness=255)
+    assert {"20": True} not in calls

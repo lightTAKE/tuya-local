@@ -596,6 +596,11 @@ def test_config_file_parses(cfg, mocker):
     count = 0
     for entity in parsed.all_entities():
         check_entity(entity, cfg, mocker)
+        if entity.separate_mode_and_values and entity.entity != "light":
+            pytest.fail(
+                f"\n::error file={fname},line={entity._config.__line__}::"
+                f"separate_mode_and_values is only used by lights, not {entity.entity}"
+            )
         # check entities are unique
         if entity.config_id in entities:
             pytest.fail(
