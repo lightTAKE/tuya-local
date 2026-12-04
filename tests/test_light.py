@@ -371,7 +371,7 @@ async def test_is_off_when_off_by_brightness():
 async def test_rgbhsv_invalid_colour_does_not_break_state_or_turn_on(
     rawtype, invalid_value, valid_value
 ):
-    """Ignore malformed colour data without losing the switch"""
+    """Malformed colour data doesn't break state, and a full colour replaces it"""
     mock_device = AsyncMock()
     mock_device.get_property = Mock()
     dps = {"1": True, "2": valid_value}
@@ -398,7 +398,121 @@ async def test_rgbhsv_invalid_colour_does_not_break_state_or_turn_on(
     assert light.hs_color is None
     assert light.is_on is True
     await light.async_turn_on(hs_color=(0, 100), brightness=255)
-    mock_device.async_set_properties.assert_not_called()
+    mock_device.async_set_properties.assert_called_once_with({"2": valid_value})
+    mock_device.async_set_properties.reset_mock()
     dps["1"] = False
     await light.async_turn_on(hs_color=(0, 100), brightness=255)
-    mock_device.async_set_properties.assert_called_once_with({"1": True})
+    mock_device.async_set_properties.assert_called_once_with(
+        {"1": True, "2": valid_value}
+    )
+
+
+def _hsv_colour_light(dps):
+    """A light like the Gledopto GL-C-301W: white or colour, hsv colour dp."""
+    mock_device = AsyncMock()
+    mock_device.get_property = Mock(side_effect=dps.get)
+    config = TuyaEntityConfig(
+        Mock(),
+        {
+            "entity": "light",
+            "dps": [
+                {"id": "20", "name": "switch", "type": "boolean"},
+                {
+                    "id": "21",
+                    "name": "color_mode",
+                    "type": "string",
+                    "mapping": [
+                        {"dps_val": "white", "value": "color_temp"},
+                        {"dps_val": "colour", "value": "hs"},
+                    ],
+                },
+                {
+                    "id": "22",
+                    "name": "brightness",
+                    "type": "integer",
+                    "optional": True,
+                    "range": {"min": 10, "max": 1000},
+                },
+                {
+                    "id": "23",
+                    "name": "color_temp",
+                    "type": "integer",
+                    "optional": True,
+                    "range": {"min": 0, "max": 1000},
+                    "mapping": [{"target_range": {"min": 3000, "max": 6500}}],
+                },
+                {
+                    "id": "24",
+                    "name": "rgbhsv",
+                    "type": "hex",
+                    "optional": True,
+                    "format": [
+                        {"name": "h", "bytes": 2, "range": {"min": 0, "max": 360}},
+                        {"name": "s", "bytes": 2, "range": {"min": 0, "max": 1000}},
+                        {"name": "v", "bytes": 2, "range": {"min": 0, "max": 1000}},
+                    ],
+                },
+            ],
+        },
+    )
+    return mock_device, TuyaLocalLight(mock_device, config)
+
+
+@pytest.mark.asyncio
+async def test_async_turn_on_hs_without_reported_colour_dp():
+    """A light in white mode may never report its colour dp; hs must still work."""
+    dps = {"20": False, "21": "white", "22": 500, "23": 375}
+    mock_device, light = _hsv_colour_light(dps)
+
+    await light.async_turn_on(hs_color=(7, 100), brightness=255)
+    mock_device.async_set_properties.assert_called_once_with(
+        {"20": True, "21": "colour", "24": "000703e803e8"}
+    )
+
+
+@pytest.mark.asyncio
+async def test_async_turn_on_hs_with_empty_colour_dp():
+    """An empty colour dp is as unusable as a missing one."""
+    dps = {"20": True, "21": "white", "22": 500, "23": 375, "24": ""}
+    mock_device, light = _hsv_colour_light(dps)
+
+    await light.async_turn_on(hs_color=(7, 100), brightness=255)
+    mock_device.async_set_properties.assert_called_once_with(
+        {"21": "colour", "24": "000703e803e8"}
+    )
+
+
+@pytest.mark.asyncio
+async def test_async_turn_on_hs_only_takes_v_from_white_brightness():
+    """Without brightness in the call, v comes from the white brightness."""
+    dps = {"20": True, "21": "white", "22": 500, "23": 375}
+    mock_device, light = _hsv_colour_light(dps)
+
+    await light.async_turn_on(hs_color=(7, 100))
+    # white 500 of 10-1000 is HA brightness 126, which is v 494 of 1000
+    mock_device.async_set_properties.assert_called_once_with(
+        {"21": "colour", "24": "000703e801ee"}
+    )
+
+
+@pytest.mark.asyncio
+async def test_async_turn_on_hs_only_with_unknown_brightness(caplog):
+    """With no brightness known anywhere, v doesn't jump to full brightness."""
+    dps = {"20": True, "21": "white", "23": 375}
+    mock_device, light = _hsv_colour_light(dps)
+
+    await light.async_turn_on(hs_color=(7, 100))
+    sent = mock_device.async_set_properties.call_args.args[0]
+    assert "24" not in sent
+    assert "colour not sent" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_async_turn_on_brightness_without_reported_colour_dp(caplog):
+    """Without a colour in the call, an unknown colour dp is not invented."""
+    dps = {"20": True, "21": "colour", "22": 500}
+    mock_device, light = _hsv_colour_light(dps)
+
+    await light.async_turn_on(brightness=128)
+    mock_device.async_set_properties.assert_not_called()
+    assert "brightness not sent" in caplog.text
