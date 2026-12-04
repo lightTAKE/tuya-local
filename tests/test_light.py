@@ -402,3 +402,76 @@ async def test_rgbhsv_invalid_colour_does_not_break_state_or_turn_on(
     dps["1"] = False
     await light.async_turn_on(hs_color=(0, 100), brightness=255)
     mock_device.async_set_properties.assert_called_once_with({"1": True})
+
+
+def _hsv_colour_light(dps):
+    """A light like the Gledopto GL-C-301W: white or colour, hsv colour dp."""
+    mock_device = AsyncMock()
+    mock_device.get_property = Mock(side_effect=dps.get)
+    config = TuyaEntityConfig(
+        Mock(),
+        {
+            "entity": "light",
+            "dps": [
+                {"id": "20", "name": "switch", "type": "boolean"},
+                {
+                    "id": "21",
+                    "name": "color_mode",
+                    "type": "string",
+                    "mapping": [
+                        {"dps_val": "white", "value": "color_temp"},
+                        {"dps_val": "colour", "value": "hs"},
+                    ],
+                },
+                {
+                    "id": "22",
+                    "name": "brightness",
+                    "type": "integer",
+                    "optional": True,
+                    "range": {"min": 10, "max": 1000},
+                },
+                {
+                    "id": "23",
+                    "name": "color_temp",
+                    "type": "integer",
+                    "optional": True,
+                    "range": {"min": 0, "max": 1000},
+                    "mapping": [{"target_range": {"min": 3000, "max": 6500}}],
+                },
+                {
+                    "id": "24",
+                    "name": "rgbhsv",
+                    "type": "hex",
+                    "optional": True,
+                    "format": [
+                        {"name": "h", "bytes": 2, "range": {"min": 0, "max": 360}},
+                        {"name": "s", "bytes": 2, "range": {"min": 0, "max": 1000}},
+                        {"name": "v", "bytes": 2, "range": {"min": 0, "max": 1000}},
+                    ],
+                },
+            ],
+        },
+    )
+    return mock_device, TuyaLocalLight(mock_device, config)
+
+
+@pytest.mark.asyncio
+async def test_async_turn_on_hs_without_reported_colour_dp():
+    """A light in white mode may never report its colour dp; hs must still work."""
+    dps = {"20": False, "21": "white", "22": 500, "23": 375}
+    mock_device, light = _hsv_colour_light(dps)
+
+    await light.async_turn_on(hs_color=(7, 100), brightness=255)
+    mock_device.async_set_properties.assert_called_once_with(
+        {"20": True, "21": "colour", "24": "000703e803e8"}
+    )
+
+
+@pytest.mark.asyncio
+async def test_async_turn_on_brightness_without_reported_colour_dp():
+    """Without a colour in the call, an unknown colour dp is not invented."""
+    dps = {"20": True, "21": "colour", "22": 500}
+    mock_device, light = _hsv_colour_light(dps)
+
+    await light.async_turn_on(brightness=128)
+    mock_device.async_set_properties.assert_not_called()

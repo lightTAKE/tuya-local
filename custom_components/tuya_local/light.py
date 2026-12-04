@@ -394,7 +394,16 @@ class TuyaLocalLight(TuyaLocalEntity, LightEntity):
                 )
 
                 current = self._unpacked_rgbhsv
-                if current:
+                # Some lights only report their colour dp while in colour
+                # mode, so after a restart in white mode it is unknown. If
+                # the requested colour fills every field of the format, the
+                # command does not need the current value.
+                complete = (
+                    ATTR_HS_COLOR in params
+                    and self._device.get_property(self._rgbhsv_dps.id) is None
+                    and all(n in rgbhsv for n in fmt["names"])
+                )
+                if current or complete:
                     ordered = []
                     idx = 0
                     for n in fmt["names"]:
