@@ -12,6 +12,9 @@ products:
 entities:
   - entity: light
     icon: "mdi:wall-sconce-flat-outline"
+    # Turning on, or a new mode, first shows the stored state and drops
+    # the brightness sent with it (tested on a GL-C-201W).
+    separate_mode_and_values: true
     dps:
       - id: 20
         type: boolean
@@ -89,6 +92,26 @@ entities:
         name: wakeup_mode
         type: base64
         optional: true
+  - entity: number
+    name: White brightness
+    category: config
+    icon: "mdi:brightness-6"
+    dps:
+      # The light's dp 22: the brightness of the white mode. Set while
+      # the light is off, it doesn't light up the GL-C-201W, and the next
+      # switch to white starts at this level. While on in colour mode,
+      # setting it switches the light to white.
+      - id: 22
+        name: value
+        type: integer
+        optional: true
+        unit: "%"
+        range:
+          min: 10
+          max: 1000
+        mapping:
+          - scale: 10
+            step: 10
   - entity: time
     translation_key: timer
     category: config

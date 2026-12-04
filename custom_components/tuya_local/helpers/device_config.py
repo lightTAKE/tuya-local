@@ -359,6 +359,16 @@ class TuyaEntityConfig:
         """Return the mode (used by Number entities)."""
         return self._config.get("mode")
 
+    @property
+    def separate_mode_and_values(self):
+        """Whether the switch, the mode and the values must be sent apart.
+
+        Used by lights that apply only the switch or the mode from a
+        command that turns them on or changes their mode, and drop or
+        delay the other values in it.
+        """
+        return self._config.get("separate_mode_and_values", False)
+
     def dps(self):
         """Iterate through the list of dps for this entity."""
         for d in self._config["dps"]:
