@@ -59,6 +59,9 @@ class TuyaLocalLight(TuyaLocalEntity, LightEntity):
         """
         super().__init__()
         dps_map = self._init_begin(device, config)
+        # Counts turn_off calls, so a split turn_on that is still sending
+        # doesn't switch the light back on afterwards.
+        self._turn_off_count = 0
         self._switch_dps = dps_map.pop("switch", None)
         self._brightness_dps = dps_map.pop("brightness", None)
         self._color_mode_dps = dps_map.pop("color_mode", None)
@@ -603,9 +606,39 @@ class TuyaLocalLight(TuyaLocalEntity, LightEntity):
                     self._device, on_value, settings
                 )
         if settings:
+            await self._send_settings(settings, color_mode)
+
+    async def _send_settings(self, settings, color_mode):
+        """Send the settings, split up for lights that need it."""
+        if not self._config.separate_mode_and_values:
             await self._device.async_set_properties(settings)
+            return
+        # These lights apply only the switch or the mode from a command
+        # that turns them on or changes their mode. The other values in
+        # it show up late (turning on shows the old state first) or not
+        # at all (a new mode starts at its stored brightness). So set the
+        # values while the light is still off, repeat them after a mode
+        # change, and turn the light on last, unless it was turned off
+        # meanwhile.
+        off_count = self._turn_off_count
+        switch = {}
+        sw = self._switch_dps
+        if sw and sw.mask is None and sw.id in settings and not self.is_on:
+            switch = {sw.id: settings[sw.id]}
+        rest = {k: v for k, v in settings.items() if k not in switch}
+        mode_id = (
+            self._color_mode_dps.id if color_mode and self._color_mode_dps else None
+        )
+        values = {k: v for k, v in rest.items() if k != mode_id}
+        if rest:
+            await self._device.async_set_properties(rest)
+        if mode_id in rest and values:
+            await self._device.async_set_properties(values)
+        if switch and self._turn_off_count == off_count:
+            await self._device.async_set_properties(switch)
 
     async def async_turn_off(self):
+        self._turn_off_count += 1
         if self._switch_dps and not self._switch_dps.readonly:
             _LOGGER.info("%s turning light off", self._config.config_id)
             await self._switch_dps.async_set_value(self._device, False)

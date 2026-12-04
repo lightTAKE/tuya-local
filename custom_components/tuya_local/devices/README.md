@@ -115,6 +115,20 @@ which mode to use, and override it in the UI settings rather than forcing
 your personal preference on others. But if an entity really does only make
 sense with one UI mode, then this is provided to handle those cases.
 
+### `separate_mode_and_values`
+
+*Optional, true, default=false. Lights only; other entities ignore it.*
+
+For lights whose firmware applies only the switch or the mode from a
+command that turns them on or changes the mode, and drops or delays the
+other values in it. Such a light flashes its stored state when turned on
+with a new colour, and a switch from colour to white starts at the stored
+white brightness, ignoring the brightness sent with it.
+
+With this set, a command is split up: the values (and mode) are sent
+first while the light is still off, the values are sent again after a mode
+change, and the switch comes last.
+
 ### `hidden`
 
 *Optional, true/unavailable, default=false*

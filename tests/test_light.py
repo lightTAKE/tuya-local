@@ -407,14 +407,16 @@ async def test_rgbhsv_invalid_colour_does_not_break_state_or_turn_on(
     )
 
 
-def _hsv_colour_light(dps):
+def _hsv_colour_light(dps, separate=False):
     """A light like the Gledopto GL-C-301W: white or colour, hsv colour dp."""
     mock_device = AsyncMock()
     mock_device.get_property = Mock(side_effect=dps.get)
+    extra = {"separate_mode_and_values": True} if separate else {}
     config = TuyaEntityConfig(
         Mock(),
         {
             "entity": "light",
+            **extra,
             "dps": [
                 {"id": "20", "name": "switch", "type": "boolean"},
                 {
@@ -516,3 +518,77 @@ async def test_async_turn_on_brightness_without_reported_colour_dp(caplog):
     await light.async_turn_on(brightness=128)
     mock_device.async_set_properties.assert_not_called()
     assert "brightness not sent" in caplog.text
+
+
+def _sent(mock_device):
+    return [c.args[0] for c in mock_device.async_set_properties.call_args_list]
+
+
+@pytest.mark.asyncio
+async def test_separate_turn_on_sets_colour_before_switching_on():
+    """Turning on shows the stored state first, so send the colour while off."""
+    dps = {"20": False, "21": "white", "22": 1000, "23": 0}
+    mock_device, light = _hsv_colour_light(dps, separate=True)
+
+    await light.async_turn_on(hs_color=(7, 100), brightness=255)
+    colour = {"24": "000703e803e8"}
+    assert _sent(mock_device) == [
+        {"21": "colour", **colour},
+        colour,
+        {"20": True},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_separate_turn_on_same_mode_switches_on_last():
+    """Without a mode change the values go once, then the switch."""
+    dps = {"20": False, "21": "white", "22": 1000, "23": 0}
+    mock_device, light = _hsv_colour_light(dps, separate=True)
+
+    await light.async_turn_on(color_temp_kelvin=3000, brightness=128)
+    sent = _sent(mock_device)
+    assert len(sent) == 2
+    assert set(sent[0]) == {"22", "23"}
+    assert sent[1] == {"20": True}
+
+
+@pytest.mark.asyncio
+async def test_separate_mode_change_repeats_the_values():
+    """A new mode starts at its stored brightness, so send the values again."""
+    dps = {"20": True, "21": "colour", "22": 1000, "23": 0, "24": "000703e80078"}
+    mock_device, light = _hsv_colour_light(dps, separate=True)
+
+    await light.async_turn_on(color_temp_kelvin=3000, brightness=126)
+    sent = _sent(mock_device)
+    assert len(sent) == 2
+    assert sent[0]["21"] == "white"
+    assert sent[1] == {k: v for k, v in sent[0].items() if k != "21"}
+    assert "22" in sent[1]
+
+
+@pytest.mark.asyncio
+async def test_separate_no_split_when_on_in_the_same_mode():
+    """A plain colour step on a light that is already on is one command."""
+    dps = {"20": True, "21": "colour", "22": 1000, "24": "000303e80078"}
+    mock_device, light = _hsv_colour_light(dps, separate=True)
+
+    await light.async_turn_on(hs_color=(7, 100), brightness=128)
+    assert _sent(mock_device) == [{"24": "000703e801f6"}]
+
+
+@pytest.mark.asyncio
+async def test_separate_turn_off_while_sending_keeps_the_light_off():
+    """A turn_off that lands between the parts must not be undone by the switch-on."""
+    dps = {"20": False, "21": "white", "22": 1000, "23": 0}
+    mock_device, light = _hsv_colour_light(dps, separate=True)
+    calls = []
+
+    async def set_properties(props):
+        calls.append(props)
+        if len(calls) == 1:
+            await light.async_turn_off()
+
+    mock_device.async_set_properties.side_effect = set_properties
+
+    await light.async_turn_on(hs_color=(7, 100), brightness=255)
+    assert {"20": True} not in calls
